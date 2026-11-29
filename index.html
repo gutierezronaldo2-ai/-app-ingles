@@ -389,7 +389,9 @@ html.sepia .rep.dlg .rep-title,html.sepia .rep.dlg p,html.sepia .rep.dlg b{color
 .nube-caja .btn{min-height:48px;margin:0}
 .nube-giro{flex:none;width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--color-principal);animation:nube-gira .8s linear infinite}
 @keyframes nube-gira{to{rotate:1turn}}
-@media print{#nube-aviso{display:none}}
+@media print{#nube-aviso,#fusion-aviso{display:none}}
+.nube-caja.fusion p{flex-basis:100%;font-weight:600}
+.nota-otra{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:10px;background:var(--soft2)}
 /* ---------- pantalla de carga al abrir ---------- */
 #splash{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--color-principal);color:var(--sobre-principal);animation:splash-seguro 0s linear 10s forwards}
 #splash img{border-radius:26px;box-shadow:0 0 0 4px rgba(255,255,255,.85),0 10px 30px rgba(0,0,0,.25)}
@@ -507,6 +509,7 @@ try{var c=localStorage.getItem('mi-ingles-tema-color');if(c==='oceano'||c==='bos
   </div>
 </header>
 <div id="nube-aviso" aria-live="polite"></div>
+<div id="fusion-aviso" aria-live="polite"></div>
 <main id="app"></main>
 
 <script>
@@ -515,7 +518,7 @@ const UNITS = DATA.units;
 // ---------- el progreso es de cada usuario: las claves locales llevan el id del usuario ----------
 // Todo el código sigue usando los nombres de siempre («mi-ingles-v1»...); aquí se traducen a «mi-ingles-v1-<id>». Sin usuario no se lee ni se escribe nada.
 const LS_GET = Storage.prototype.getItem, LS_SET = Storage.prototype.setItem, LS_REMOVE = Storage.prototype.removeItem;
-const POR_USUARIO = ['mi-ingles-v1', 'mi-ingles-dificiles', 'mi-ingles-errores', 'mi-ingles-silencio', 'mi-ingles-ultima', 'mi-ingles-repaso', 'mi-ingles-guardadoEn', 'mi-ingles-antes-de-nube', 'mi-ingles-pendiente-auto'];
+const POR_USUARIO = ['mi-ingles-v1', 'mi-ingles-dificiles', 'mi-ingles-errores', 'mi-ingles-silencio', 'mi-ingles-ultima', 'mi-ingles-repaso', 'mi-ingles-guardadoEn', 'mi-ingles-base', 'mi-ingles-antes-de-fusion', 'mi-ingles-avisos'];
 let ESCRITURA_AUTO = 0;       // mayor que 0 mientras la app guarda por su cuenta, sin que la persona haya hecho nada (ver marcarCambio)
 function automatico(fn){ ESCRITURA_AUTO++; try { return fn(); } finally { ESCRITURA_AUTO--; } }
 const SB_TOKEN_KEY = 'sb-aswrpenrptbwyhghhctq-auth-token';   // donde la librería de la nube guarda la sesión en el móvil
@@ -545,7 +548,7 @@ function leerSesionLocal(){
 })();
 
 const KEY = 'mi-ingles-v1';
-const APP_VERSION = '42';   // igual que la caché mi-ingles-v42 en sw.js
+const APP_VERSION = '43';   // igual que la caché mi-ingles-v43 en sw.js
 const Q = {};
 let EX = null;
 
@@ -1261,7 +1264,7 @@ function viewLogros(){
 // ---------- vistas ----------
 const ULTIMA_KEY = 'mi-ingles-ultima';   // clave nueva (aparte del progreso): última lección abierta, {uid, n}
 function guardarUltima(uid, n){
-  try { localStorage.setItem(ULTIMA_KEY, JSON.stringify({uid, n})); } catch(e){}
+  try { localStorage.setItem(ULTIMA_KEY, JSON.stringify({uid, n, t: Date.now()})); } catch(e){}      // «t»: para quedarse con la más reciente al combinar
 }
 function leerUltima(){
   let x = null;
@@ -1350,7 +1353,7 @@ function toggleDificil(uid, n, k, btn){
   const x = vocabPalabras(uid, n)[k]; if (!x) return;
   const i = difIdx(uid, n, x.w);
   if (i >= 0) DIF.splice(i, 1); else DIF.push({uid, n, w: x.w, t: x.t});
-  guardarDif();
+  guardarDif(); marcarYGuardar(difId({uid, n, w: x.w}), i >= 0);
   const on = i < 0;
   btn.textContent = on ? '★' : '☆';
   btn.classList.toggle('on', on);
@@ -1376,7 +1379,7 @@ function viewDificiles(){
 function quitarDificil(i){
   const d = difOrdenadas()[i]; if (!d) return;
   const j = DIF.indexOf(d); if (j >= 0) DIF.splice(j, 1);
-  guardarDif();
+  guardarDif(); marcarYGuardar(difId(d), true);
   const y = window.scrollY;                               // la lista se repinta sin saltar al principio
   document.getElementById('app').innerHTML = '<div class="leccion">' + viewDificiles() + '</div>';
   window.scrollTo(0, y);
@@ -1432,10 +1435,10 @@ function glosEstrella(code, i, btn){
   const quitar = glosOn(e);
   e.occ.forEach(o => {                       // marcar/quitar en todas las lecciones del nivel donde aparece
     const j = difIdx(o.uid, o.n, o.w);
-    if (quitar) { if (j >= 0) DIF.splice(j, 1); }
-    else if (j < 0) DIF.push({uid: o.uid, n: o.n, w: o.w, t: (e.t.split(' / ')[0] || '')});
+    if (quitar) { if (j >= 0) { DIF.splice(j, 1); marcar(difId(o), true); } }
+    else if (j < 0) { DIF.push({uid: o.uid, n: o.n, w: o.w, t: (e.t.split(' / ')[0] || '')}); marcar(difId(o)); }
   });
-  guardarDif();
+  guardarDif(); persistirS();
   const on = !quitar;
   btn.textContent = on ? '★' : '☆';
   btn.classList.toggle('on', on);
@@ -1480,8 +1483,8 @@ function registrarError(ref, q, right){
   try {
     const id = errId(ref, q), i = ERR.findIndex(e => e.id === id);
     if (!right) contarFallo(id, ref, q);
-    if (right) { if (i >= 0) { ERR.splice(i, 1); guardarErr(); } }                       // acertada: sale de la lista
-    else if (i < 0) { ERR.push({id, uid: ref.uid, n: ref.n, q: {stem: q.stem, options: q.options.slice(), answer: q.answer}}); guardarErr(); }
+    if (right) { if (i >= 0) { ERR.splice(i, 1); guardarErr(); marcarYGuardar('err|' + id, true); } }                       // acertada: sale de la lista
+    else if (i < 0) { ERR.push({id, uid: ref.uid, n: ref.n, q: {stem: q.stem, options: q.options.slice(), answer: q.answer}}); guardarErr(); marcarYGuardar('err|' + id); }
   } catch(e){}
 }
 function errOrdenadas(){      // por unidad, primero las lecciones y luego el examen; ignora unidades que ya no existan
@@ -1510,7 +1513,7 @@ function pintarErrores(){
   window.scrollTo(0, y);
 }
 function pedirVaciar(si){ ERR_CONFIRMAR = !!si; pintarErrores(); }
-function vaciarErrores(){ ERR = []; ERR_CONFIRMAR = false; guardarErr(); pintarErrores(); }
+function vaciarErrores(){ ERR.forEach(e => marcar('err|' + e.id, true)); ERR = []; ERR_CONFIRMAR = false; guardarErr(); persistirS(); pintarErrores(); }
 function repetirError(i){
   ERR_CONFIRMAR = false;
   const e = errOrdenadas()[i];
@@ -2523,7 +2526,7 @@ function notaFlush(){
   if (notaTexto(p.key) !== nuevo) {
     const ob = notasObj() === S.notas ? S.notas : (S.notas = {});
     if (nuevo === '') delete ob[p.key]; else ob[p.key] = nuevo;          // nota vacía: se borra la clave
-    persistirS();
+    marcarYGuardar('nota|' + p.key, nuevo === '');
   }
   const e = document.getElementById('nota-est'); if (e) e.textContent = 'Guardado';
 }
@@ -2541,8 +2544,8 @@ function notasLista(){          // [{uid, n, u, texto}] ordenadas por nivel, uni
 }
 function viewCuaderno(){
   const cab = `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>📓 Mi cuaderno</h2>`;
-  const l = notasLista();
-  if (!l.length) return `${cab}<p class="pcap">Todavía no tienes notas. Escribe una en cualquier lección. 📓</p>`;
+  const l = notasLista(), dobles = notasDobles();
+  if (!l.length && !dobles) return `${cab}<p class="pcap">Todavía no tienes notas. Escribe una en cualquier lección. 📓</p>`;
   const filas = l.map(x => {
     const prev = x.texto.replace(/\s+/g, ' ').trim();
     return `<div class="card nota-ent"><h3>${esc(x.u.level)} · Unidad ${esc(String(x.u.num))} · Lección ${x.n}</h3>
@@ -2553,13 +2556,36 @@ function viewCuaderno(){
     ? `<div class="card"><p class="fb bad" role="status">Se borrarán todas tus notas. Esto no se puede deshacer.</p>
         <button class="btn peligro" onclick="nbVaciar()">Sí, borrar</button><button class="btn ghost" onclick="nbCancelar()">Cancelar</button></div>`
     : `<button class="btn ghost" onclick="nbPedir()">🗑️ Vaciar cuaderno</button>`;
-  return `${cab}${filas}${vaciar}`;
+  return `${cab}${dobles}${filas}${vaciar}`;
 }
 function nbPedir(){ NB_CONF = true; render(); }
 function nbCancelar(){ NB_CONF = false; render(); }
 function nbVaciar(){
   NB_CONF = false; NOTA_PEND = null; clearTimeout(NOTA_T);
+  Object.keys(notasObj()).forEach(k => marcar('nota|' + k, true));
+  const c = fusS().c; Object.keys(c).forEach(k => Object.keys(oObj(c[k])).forEach(h => { fusS().r['c|' + k + '|' + h] = Date.now(); }));
+  fusS().c = {};
   S.notas = {}; persistirS(); render();
+}
+// cuando una nota se escribió de dos formas distintas en dos móviles, la que «perdió» se guarda aquí hasta que la persona decida
+function notasDobles(){
+  const c = oObj(oObj(S.fusion).c), partes = [];
+  Object.keys(c).sort().forEach(k => {
+    const m = /^(.+)\/(\d+)$/.exec(k), u = m && U(m[1]); if (!u) return;
+    Object.keys(oObj(c[k])).sort().forEach(h => partes.push(`<div class="card nota-doble"><h3>${esc(u.level)} · Unidad ${esc(String(u.num))} · Lección ${+m[2]}</h3>
+      <p class="pcap">Tu nota ahora:</p><p class="nota-otra">${esc(notaTexto(k) || '(sin nota)')}</p>
+      <p class="pcap">Otra versión, escrita en otro móvil:</p><p class="nota-otra">${esc(String(c[k][h]))}</p>
+      <button type="button" class="btn" onclick="notaDoble('${esc(k)}','${esc(h)}',true)">Usar la otra</button>
+      <button type="button" class="btn ghost" onclick="notaDoble('${esc(k)}','${esc(h)}',false)">Descartar la otra</button></div>`));
+  });
+  return partes.length ? '<h3>Notas con dos versiones</h3>' + partes.join('') : '';
+}
+function notaDoble(k, h, usar){
+  const f = fusS(), texto = oObj(f.c[k])[h]; if (typeof texto !== 'string') return;
+  if (usar) { const ob = notasObj() === S.notas ? S.notas : (S.notas = {}); ob[k] = texto; marcar('nota|' + k); }
+  f.r['c|' + k + '|' + h] = Date.now();
+  delete f.c[k][h]; if (!Object.keys(f.c[k]).length) delete f.c[k];
+  persistirS(); render();
 }
 
 // ---------- mi perfil: S.perfil = {nombre, avatar, objetivo}; va dentro del progreso (clave mi-ingles-v1), así que viaja a la nube con él ----------
@@ -2616,7 +2642,7 @@ function perfNombre(v){
 function perfGuardar(){
   if (!PERF_BORR) return;
   S.perfil = {nombre: String(PERF_BORR.nombre).trim().slice(0, 20), avatar: PERF_BORR.avatar, objetivo: PERF_BORR.objetivo};
-  persistirS();
+  marcarYGuardar('perfil');
   PERF_BORR = perfilLeer();
   const inp = document.getElementById('perf-nombre'); if (inp) inp.value = PERF_BORR.nombre;
   perfPintar();
@@ -2652,7 +2678,7 @@ function certNombre(v){                               // no repinta la pantalla:
   const a = document.getElementById('cert-aviso'); if (a) a.textContent = '';
   if (!n && !p.nombre) return;                        // sin nombre escrito no se guarda nada
   S.perfil = {nombre: n, avatar: p.avatar, objetivo: p.objetivo};
-  persistirS();
+  marcarYGuardar('perfil');
 }
 function certImprimir(){
   const c = document.getElementById('certificado'); if (!c) return;
@@ -2722,6 +2748,7 @@ function tjOir(){
 function tjResp(sabe){
   if (!TJ || TJ.fin || !TJ.cola.length) return;
   const e = TJ.cola.shift(), t = tarjDe(TJ.code, e) || {c: 1};
+  marcar('tj|' + tarjKey(TJ.code, e));      // fecha de esta respuesta: al combinar gana la última (se guarda con la tarjeta)
   if (sabe) { if (t.c >= 5) tarjGuardar(TJ.code, e, 6, ''); else { const c = t.c + 1; tarjGuardar(TJ.code, e, c, fechaMas(TARJ_DIAS[c])); } }    // sube un cajón; acertar en el 5 = aprendida
   else { tarjGuardar(TJ.code, e, 1, fechaHoy()); TJ.cola.push(e); }                                                                       // vuelve al cajón 1 y sale otra vez al final de la sesión
   TJ.ver = false;
@@ -2918,8 +2945,8 @@ function parNueva(code){
 }
 function parMarcarDificil(e){          // igual que la estrella del glosario: se marca en todas las lecciones del nivel donde aparece
   let cambio = false;
-  e.occ.forEach(o => { if (difIdx(o.uid, o.n, o.w) < 0) { DIF.push({uid: o.uid, n: o.n, w: o.w, t: (e.t.split(' / ')[0] || '')}); cambio = true; } });
-  if (cambio) guardarDif();
+  e.occ.forEach(o => { if (difIdx(o.uid, o.n, o.w) < 0) { DIF.push({uid: o.uid, n: o.n, w: o.w, t: (e.t.split(' / ')[0] || '')}); marcar(difId(o)); cambio = true; } });
+  if (cambio) { guardarDif(); persistirS(); }
   return cambio;
 }
 function parTablero(){
@@ -3262,6 +3289,194 @@ function refrescarInstalar(){            // repinta solo si el usuario está vie
   } catch(e){}
 }
 
+// ---------- fusión de progresos: combina lo del móvil y lo de la nube sin perder nada (en vez de que un lado reemplace al otro) ----------
+// Viaja dentro del progreso: S.fusion = {m: {id: hora del último cambio}, b: {id: hora del borrado}, c: {nota: {huella: texto que perdió}}, r: {id: hora en que se resolvió}}
+// Ids: 'err|…', 'dif|unidad|lección|palabra', 'nota|a1-u1/3', 'tj|A1|hello', 'perfil'. Regla de seguridad: nada se borra porque falte en un lado; solo con marca de borrado.
+// «base» (solo en este móvil) es lo último sincronizado: sirve para saber si algo cambió en un lado o en los dos.
+function esObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+function oObj(x){ return esObj(x) ? x : {}; }
+function oLista(x){ return Array.isArray(x) ? x : []; }
+function leerJSON(t, def){ try { const x = JSON.parse(t); return x === null || x === undefined ? def : x; } catch(e){ return def; } }
+function vacioF(v){ return v === undefined || (Array.isArray(v) ? !v.length : esObj(v) && Object.keys(v).every(k => vacioF(v[k]))); }
+function estable(x){                  // el mismo texto para los mismos datos, sin importar el orden de las claves ni los huecos vacíos
+  if (Array.isArray(x)) return '[' + x.map(estable).join(',') + ']';
+  if (esObj(x)) return '{' + Object.keys(x).filter(k => !vacioF(x[k])).sort().map(k => JSON.stringify(k) + ':' + estable(x[k])).join(',') + '}';
+  return JSON.stringify(x === undefined ? null : x);
+}
+function huella(t){ let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + '-' + t.length; }
+function difId(d){ return 'dif|' + d.uid + '|' + d.n + '|' + d.w; }
+function errMarca(e){ return 'err|' + e.id; }
+// marcas: se ponen en el momento en que la persona cambia o borra algo
+function fusS(){
+  if (!esObj(S.fusion)) S.fusion = {};
+  for (const k of ['m', 'b', 'c', 'r']) if (!esObj(S.fusion[k])) S.fusion[k] = {};
+  return S.fusion;
+}
+function marcar(id, borrado){          // no guarda: quien llama guarda el progreso
+  const f = fusS(), t = Math.max(Date.now(), (f.m[id] || 0) + 1, (f.b[id] || 0) + 1);   // siempre posterior a la marca anterior, aunque el reloj vaya mal
+  (borrado ? f.b : f.m)[id] = t;
+}
+function marcarYGuardar(id, borrado){ marcar(id, borrado); persistirS(); }
+
+function unirClaves(a, b, f){         // unión de dos objetos; f decide cuando la clave está en los dos y es distinta
+  const r = {};
+  for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) {
+    const enA = Object.prototype.hasOwnProperty.call(a, k), enB = Object.prototype.hasOwnProperty.call(b, k);
+    const v = enA && enB ? (estable(a[k]) === estable(b[k]) ? a[k] : f(a[k], b[k], k)) : (enA ? a[k] : b[k]);
+    if (v !== undefined) r[k] = v;
+  }
+  return r;
+}
+function mayorF(a, b){ return estable(a) >= estable(b) ? a : b; }          // desempate fijo: da igual el orden en que lleguen
+function fusRacha(a, b){
+  const v = x => esObj(x) && typeof x.count === 'number' ? x : {last: '', count: 0};
+  a = v(a); b = v(b);
+  const la = String(a.last || ''), lb = String(b.last || '');
+  if (la === lb) return a.count > b.count ? a : b.count > a.count ? b : mayorF(a, b);
+  const [n, o] = la > lb ? [a, b] : [b, a];                                   // manda el día más reciente...
+  if (o.last && (Date.parse(n.last) - Date.parse(o.last)) / 864e5 === 1) return {last: n.last, count: Math.max(n.count, o.count + 1)};   // ...y si son seguidos, la racha continúa
+  return n;
+}
+function ladoF(d){                    // los datos guardados (textos) convertidos en objetos
+  d = d || {};
+  const S_ = oObj(leerJSON(d[KEY], {}));
+  return {S: S_, F: {m: oObj(oObj(S_.fusion).m), b: oObj(oObj(S_.fusion).b), c: oObj(oObj(S_.fusion).c), r: oObj(oObj(S_.fusion).r)},
+    dif: oLista(leerJSON(d[DIF_KEY], [])).filter(x => esObj(x) && typeof x.w === 'string' && typeof x.uid === 'string'),
+    err: oLista(leerJSON(d[ERR_KEY], [])).filter(x => esObj(x) && typeof x.id === 'string'),
+    ult: leerJSON(d[ULTIMA_KEY], null), rep: leerJSON(d[REPASO_KEY], null), sil: d[SONIDO_KEY], t: Date.parse(d.guardadoEn) || 0, d};
+}
+function fusionar(local, nube, base){
+  const L = ladoF(local), C = ladoF(nube), A = L.S, B = C.S, avisos = {notas: false, perfil: false};
+  const reciente = (a, b) => L.t > C.t ? a : C.t > L.t ? b : mayorF(a, b);   // a viene del móvil, b de la nube
+  const num = (a, b) => Math.max(+a || 0, +b || 0), antes = (a, b) => String(a) <= String(b) ? a : b;
+  const F = {m: unirClaves(L.F.m, C.F.m, num), b: unirClaves(L.F.b, C.F.b, num), r: unirClaves(L.F.r, C.F.r, num), c: {}};
+  const M = unirClaves(A, B, reciente);                                      // lo que no tenga una regla propia
+  const unir = (campo, f) => { if (A[campo] !== undefined || B[campo] !== undefined) M[campo] = unirClaves(oObj(A[campo]), oObj(B[campo]), f); };
+  M.passed = unirClaves(oObj(A.passed), oObj(B.passed), (a, b) => a || b);
+  M.done = unirClaves(oObj(A.done), oObj(B.done), (a, b) => a || b);
+  M.streak = fusRacha(A.streak, B.streak);
+  unir('logros', antes); unir('speak', num); unir('escucha', num);
+  unir('historia', (a, b) => {
+    const r = {}, n = [oObj(a).aciertos, oObj(b).aciertos].filter(Number.isInteger);
+    if (oObj(a).leido || oObj(b).leido) r.leido = true;
+    if (n.length) r.aciertos = Math.max(...n);
+    return r;
+  });
+  unir('fallos', (a, b) => (+oObj(a).c || 0) > (+oObj(b).c || 0) ? a : (+oObj(b).c || 0) > (+oObj(a).c || 0) ? b : mayorF(a, b));
+  unir('desafios', (a, b) => {
+    const vistos = new Map(); oLista(a).concat(oLista(b)).forEach(x => vistos.set(estable(x), x));
+    return [...vistos.keys()].sort((x, y) => (vistos.get(y).p - vistos.get(x).p) || String(vistos.get(x).f).localeCompare(String(vistos.get(y).f)) || (x < y ? -1 : x > y ? 1 : 0))
+      .slice(0, DES_TOP).map(k => vistos.get(k));
+  });
+  if (A.fechas !== undefined || B.fechas !== undefined) {
+    const a = oObj(A.fechas), b = oObj(B.fechas);
+    M.fechas = Object.assign(unirClaves(a, b, reciente), {lec: unirClaves(oObj(a.lec), oObj(b.lec), antes), exa: unirClaves(oObj(a.exa), oObj(b.exa), antes),
+      rep: [...new Set(oLista(a.rep).concat(oLista(b.rep)))].sort()});
+  }
+  if (esObj(A.nivel) && esObj(B.nivel)) {
+    const da = String(A.nivel.date || ''), db = String(B.nivel.date || '');
+    M.nivel = da > db ? A.nivel : db > da ? B.nivel : Object.assign({}, mayorF(A.nivel, B.nivel), {aplicado: !!(A.nivel.aplicado || B.nivel.aplicado)});
+  }
+  // tarjetas: gana la última respuesta; si ninguna tiene fecha (datos de antes), el cajón más alto y el repaso más lejano
+  unir('tarjetas', (a, b, k) => {
+    const ma = L.F.m['tj|' + k] || 0, mb = C.F.m['tj|' + k] || 0;
+    if (ma !== mb) return ma > mb ? a : b;
+    const ca = +oObj(a).c || 0, cb = +oObj(b).c || 0;
+    if (ca !== cb) return ca > cb ? a : b;
+    const fa = String(oObj(a).d || ''), fb = String(oObj(b).d || '');
+    return fa > fb ? a : fb > fa ? b : mayorF(a, b);
+  });
+  // notas
+  const na = oObj(A.notas), nb = oObj(B.notas), bn = oObj(oObj(base).n), notas = {}, perdidas = {};
+  const tieneBase = k => !!base && Object.prototype.hasOwnProperty.call(bn, k);
+  for (const k of new Set(Object.keys(na).concat(Object.keys(nb)))) {
+    const a = na[k], b = nb[k], id = 'nota|' + k;
+    if (a !== undefined && b !== undefined) {
+      if (a === b) notas[k] = a;
+      else if (tieneBase(k) && a === bn[k]) notas[k] = b;                     // solo cambió en la nube
+      else if (tieneBase(k) && b === bn[k]) notas[k] = a;                     // solo cambió en el móvil
+      else {                                                                  // cambió en los dos: gana la más reciente y la otra se guarda aparte
+        const ma = L.F.m[id] || 0, mb = C.F.m[id] || 0;
+        notas[k] = ma > mb ? a : mb > ma ? b : reciente(a, b);
+        const otra = String(notas[k] === a ? b : a);
+        (perdidas[k] = perdidas[k] || {})[huella(otra)] = otra;
+      }
+    } else {
+      const lado = a !== undefined ? L : C, v = a !== undefined ? a : b, marca = lado.F.m[id] || 0, borrada = F.b[id] || 0;
+      const editada = tieneBase(k) ? v !== bn[k] : !!base && marca === 0;     // cambiada (o creada) después de la última sincronización
+      if (borrada > marca && !editada) continue;                              // se borró a propósito
+      notas[k] = v;
+      if (borrada > marca) { F.m[id] = Math.max(F.m[id] || 0, borrada + 1); avisos.notas = true; }    // borrada en un lado y editada en el otro: se conserva
+    }
+  }
+  if (A.notas !== undefined || B.notas !== undefined) M.notas = notas;
+  for (const k of new Set(Object.keys(L.F.c).concat(Object.keys(C.F.c), Object.keys(perdidas)))) {
+    const juntas = Object.assign({}, oObj(L.F.c[k]), oObj(C.F.c[k]), oObj(perdidas[k])), quedan = {};
+    for (const h of Object.keys(juntas).sort()) if (!F.r['c|' + k + '|' + h] && juntas[h] !== notas[k]) quedan[h] = juntas[h];
+    if (Object.keys(quedan).length) F.c[k] = quedan;
+    if (Object.keys(oObj(perdidas[k])).some(h => quedan[h] !== undefined && !(oObj(L.F.c[k])[h] !== undefined || oObj(C.F.c[k])[h] !== undefined))) avisos.notas = true;
+  }
+  // perfil
+  const pa = A.perfil, pb = B.perfil;
+  if (esObj(pa) && esObj(pb) && estable(pa) !== estable(pb)) {
+    const bp = oObj(base).p;
+    if (bp && estable(pa) === bp) M.perfil = pb;
+    else if (bp && estable(pb) === bp) M.perfil = pa;
+    else { const ma = L.F.m.perfil || 0, mb = C.F.m.perfil || 0; M.perfil = ma > mb ? pa : mb > ma ? pb : reciente(pa, pb); avisos.perfil = true; }
+  }
+  // errores y palabras difíciles: unión menos lo borrado a propósito
+  const unirListas = (a, b, idDe, enBase) => {
+    const ma = new Map(a.map(x => [idDe(x), x])), mb = new Map(b.map(x => [idDe(x), x])), r = [];
+    for (const id of new Set([...ma.keys(), ...mb.keys()])) {
+      const x = ma.get(id), y = mb.get(id), borrado = F.b[id] || 0;
+      if (x && y) { r.push(estable(x) === estable(y) ? x : reciente(x, y)); if (borrado > (F.m[id] || 0)) F.m[id] = borrado + 1; continue; }
+      const marca = (x ? L : C).F.m[id] || 0;
+      if (borrado > marca) {
+        if (!(marca === 0 && base && !enBase.has(id))) continue;              // salvo que haya vuelto a aparecer desde una versión sin marcas
+        F.m[id] = Math.max(F.m[id] || 0, borrado + 1);
+      }
+      r.push(x || y);
+    }
+    return r;
+  };
+  const dif = unirListas(L.dif, C.dif, difId, new Set(oLista(oObj(base).d)));
+  const err = unirListas(L.err, C.err, errMarca, new Set(oLista(oObj(base).e)));
+  const FU = {}; for (const k of ['m', 'b', 'c', 'r']) if (Object.keys(F[k]).length) FU[k] = F[k];
+  if (Object.keys(FU).length) M.fusion = FU; else delete M.fusion;
+
+  let ult = L.ult || C.ult;
+  if (L.ult && C.ult) ult = (+L.ult.t || 0) > (+C.ult.t || 0) ? L.ult : (+C.ult.t || 0) > (+L.ult.t || 0) ? C.ult : reciente(L.ult, C.ult);
+  let rep = L.rep || C.rep;
+  if (L.rep && C.rep) {
+    const x = L.rep, y = C.rep, orden = r => [String(r.fecha), +r.aciertos || 0, +r.total || 0];
+    const [f1, a1, t1] = orden(x), [f2, a2, t2] = orden(y);
+    rep = f1 !== f2 ? (f1 > f2 ? x : y) : a1 !== a2 ? (a1 > a2 ? x : y) : t1 !== t2 ? (t1 > t2 ? x : y) : mayorF(x, y);
+  }
+  const montar = (tema, sil) => {        // tema y sonido son de cada móvil: cada lado conserva el suyo
+    const s = Object.assign({}, M); if (tema === undefined) delete s.theme; else s.theme = tema;
+    const d = {[KEY]: JSON.stringify(s)};
+    if (L.d[DIF_KEY] !== undefined || C.d[DIF_KEY] !== undefined) d[DIF_KEY] = JSON.stringify(dif);
+    if (L.d[ERR_KEY] !== undefined || C.d[ERR_KEY] !== undefined) d[ERR_KEY] = JSON.stringify(err);
+    if (sil !== undefined) d[SONIDO_KEY] = sil;
+    if (ult) d[ULTIMA_KEY] = JSON.stringify(ult);
+    if (rep) d[REPASO_KEY] = JSON.stringify(rep);
+    return d;
+  };
+  const paraNube = montar(B.theme !== undefined ? B.theme : A.theme, C.sil !== undefined ? C.sil : L.sil);
+  const paraMovil = montar(A.theme, L.sil);
+  let hora = Math.max(L.t, C.t) || Date.now();
+  if (nube && mismoProgreso(paraNube, nube) === false) hora += 1;             // si la nube va a cambiar, queda como más nueva para las versiones anteriores
+  paraNube.guardadoEn = paraMovil.guardadoEn = new Date(hora).toISOString();
+  return {local: paraMovil, nube: paraNube, avisos};
+}
+function canonProgreso(d){            // para comparar dos progresos: sin la hora, sin lo propio de cada móvil y sin importar el orden de las listas
+  const x = ladoF(d), s = Object.assign({}, x.S); delete s.theme;
+  const porId = (l, id) => l.map(e => [id(e), e]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(p => p[1]);
+  if (esObj(s.fechas)) s.fechas = Object.assign({}, s.fechas, {rep: oLista(s.fechas.rep).slice().sort()});
+  return estable({s, dif: porId(x.dif, difId), err: porId(x.err, errMarca), ult: x.ult, rep: x.rep});
+}
+function mismoProgreso(a, b){ return canonProgreso(a) === canonProgreso(b); }
+
 // ---------- copia de seguridad: exportar e importar lo que la app guarda en localStorage ----------
 // Solo estas 6 claves: progreso (con racha, tema, test de nivel...), palabras difíciles, errores, sonidos, última lección y repaso de hoy.
 const CLAVES_COPIA = [KEY, DIF_KEY, ERR_KEY, SONIDO_KEY, ULTIMA_KEY, REPASO_KEY];
@@ -3308,7 +3523,7 @@ function refrescarEstado(){                 // vuelve a leer lo importado, para 
 function viewCopia(){
   const m = COPIA.msg;
   const aviso = COPIA.pend
-    ? `<div class="fb bad">Esto reemplazará tu progreso actual. ¿Continuar?
+    ? `<div class="fb bad">Se añadirá lo de la copia a tu progreso actual. No se borra nada. ¿Continuar?
         <div style="margin-top:8px"><button type="button" class="btn peligro" onclick="confirmarImportar()">Sí, importar</button>
         <button type="button" class="btn ghost" onclick="cancelarImportar()">Cancelar</button></div></div>` : '';
   const msg = m ? `<p class="fb ${m.ok ? 'ok' : 'bad'}">${esc(m.texto)}${m.recargar ? `<br><button type="button" class="btn" style="margin-top:8px" onclick="location.reload()">🔄 Recargar ahora</button>` : ''}</p>` : '';
@@ -3357,7 +3572,8 @@ function confirmarImportar(){
   const d = COPIA.pend; if (!d) return;
   const antes = CLAVES_COPIA.map(k => { let v = null; try { v = localStorage.getItem(k); } catch(e){} return [k, v]; });
   try {
-    for (const k of CLAVES_COPIA) { if (k in d) localStorage.setItem(k, d[k]); else localStorage.removeItem(k); }
+    const suma = sumarCopia(datosNube(), d);
+    for (const k of CLAVES_COPIA) if (k in suma) localStorage.setItem(k, suma[k]);
   } catch(e){                                                   // si no se pudo escribir todo, se deja como estaba
     try { for (const [k, v] of antes) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } } catch(e2){}
     COPIA = {pend: null, msg: {ok: false, texto: 'No se pudo guardar la copia en este navegador. No se ha cambiado nada.'}};
@@ -3374,10 +3590,11 @@ const SB_URL = 'https://aswrpenrptbwyhghhctq.supabase.co';
 const SB_KEY = 'sb_publishable_Iybt-CEFvkm2xqGVVigHaA_SZrXJFyU';
 const SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 const GUARDADO_KEY = 'mi-ingles-guardadoEn';       // cuándo se guardó por última vez (en la nube va dentro de los datos); por usuario, como el resto
-const ANTES_KEY = 'mi-ingles-antes-de-nube';       // por usuario: copia de lo que había si la nube lo ha reemplazado
+const ANTES_KEY = 'mi-ingles-antes-de-fusion';     // por usuario: copia de móvil y nube de antes de la primera combinación
+const BASE_KEY = 'mi-ingles-base';                 // por usuario: lo último sincronizado (ver fusionar)
+const AVISOS_KEY = 'mi-ingles-avisos';             // por usuario: avisos de la combinación pendientes de leer
 const RESPALDO_VIEJO_KEY = 'mi-ingles-respaldo-antiguo';   // copia del progreso antiguo (sin usuario) hecha antes de migrarlo
 let SB = null;
-const AUTO_KEY = 'mi-ingles-pendiente-auto';       // por usuario: hay cambios automáticos sin subir
 let LIB_ESTADO = 'cargando', LIB_PROMESA = null, SYNC_USER = '', SINC_ACTIVA = '', SINC_PROMESA = null, SINC_REPETIR = false;
 // SYNC_USER: usuario cuya nube ya se ha leído en esta sesión
 let NUBE = {estado: '', pend: false};              // estado: ok | sincronizando | sin-conexion | error; pend: hay cambios sin subir
@@ -3425,14 +3642,12 @@ function errorAuth(e){
 }
 
 // --- cambios en el móvil: cada escritura de las claves de la copia se anota y se programa la sincronización (unos 2 segundos después).
-// Lo que hace la persona (completar, aprobar, escribir una nota, las tarjetas...) pone la hora en «guardadoEn». Lo que guarda la app por su cuenta
-// (dentro de automatico(): abrir una lección o un examen, la racha al entrar, la última lección, los logros ya conseguidos) NO toca la hora:
-// así nunca convierte a este móvil en «el más nuevo», y si la nube ha cambiado, gana la nube.
+// «guardadoEn» dice cuándo hizo algo la persona por última vez. Lo que guarda la app por su cuenta (dentro de automatico()) no lo cambia;
+// así tampoco pisan nada los móviles que aún tengan una versión anterior, que deciden por esa hora.
 function marcarCambio(distinto){
   if (APLICANDO) return;
   if (ESCRITURA_AUTO) {
     if (!distinto) return;                                       // reescribir lo mismo no deja nada pendiente
-    try { localStorage.setItem(AUTO_KEY, '1'); } catch(e){}
   } else {
     const antes = Date.parse(leerLS(GUARDADO_KEY)) || 0;         // siempre posterior a lo último sincronizado, aunque el reloj del móvil vaya atrasado
     try { localStorage.setItem(GUARDADO_KEY, new Date(Math.max(Date.now(), antes + 1)).toISOString()); } catch(e){}
@@ -3487,24 +3702,78 @@ function subirNube(){            // guardar los cambios pendientes. Nunca sube a
   if (!navigator.onLine) { NUBE.pend = true; setNube('sin-conexion'); return Promise.resolve(); }
   return sincronizar(SYNC_USER === USER.id);       // tras la primera lectura, sin el aviso de «Cargando…»
 }
-function sinPendientes(){ NUBE.pend = false; try { localStorage.removeItem(AUTO_KEY); } catch(e){} }
-async function enviarNube(uid){   // solo la usa reconciliar(), justo después de haber leído la nube
-  if (!leerLS(GUARDADO_KEY)) { try { localStorage.setItem(GUARDADO_KEY, new Date().toISOString()); } catch(e){} }
-  const datos = datosNube();
-  const r = await SB.from('progreso').upsert({user_id: uid, datos, actualizado: new Date().toISOString()}, {onConflict: 'user_id'});
-  if (r.error) throw r.error;
-  if (USER && USER.id === uid && UID_ACTUAL === uid && JSON.stringify(datosNube()) === JSON.stringify(datos)) sinPendientes();   // si mientras tanto hubo otro cambio, sigue pendiente
+// --- aplicar una fusión en este móvil
+function leerBase(){ return leerJSON(leerLS(BASE_KEY), null); }
+function guardarBase(d){          // lo último en lo que móvil y nube estuvieron de acuerdo: notas, perfil y qué errores y palabras había
+  const x = ladoF(d);
+  try { localStorage.setItem(BASE_KEY, JSON.stringify({n: oObj(x.S.notas), p: esObj(x.S.perfil) ? estable(x.S.perfil) : '', e: x.err.map(errMarca), d: x.dif.map(difId)})); } catch(e){}
 }
-function guardarAntes(d){ try { localStorage.setItem(ANTES_KEY, JSON.stringify({fecha: new Date().toISOString(), datos: d})); } catch(e){} }
-function aplicarNube(n){
+function copiaAntesDeFusion(movil, nube){       // solo la primera vez; no se vuelve a escribir nunca
+  try { if (!leerLS(ANTES_KEY)) localStorage.setItem(ANTES_KEY, JSON.stringify({fecha: new Date().toISOString(), movil, nube})); } catch(e){}
+}
+function aplicarFusion(d){
   APLICANDO = true;
   try {
-    for (const k of CLAVES_COPIA) { if (k in n) localStorage.setItem(k, n[k]); else localStorage.removeItem(k); }
-    if (n.guardadoEn) localStorage.setItem(GUARDADO_KEY, n.guardadoEn); else localStorage.removeItem(GUARDADO_KEY);
-  } catch(e){}
-  APLICANDO = false;
-  sinPendientes();
-  refrescarEstado(); render();      // al repintar, la pantalla repite sus escrituras automáticas, ya sobre los datos de la nube
+    for (const k of CLAVES_COPIA) if (k in d) localStorage.setItem(k, d[k]);
+    localStorage.setItem(GUARDADO_KEY, d.guardadoEn);
+  } finally { APLICANDO = false; }
+  refrescarEstado(); repintarSiSePuede();
+}
+function repintarSiSePuede(){      // nunca a mitad de un examen o ejercicio, ni encima de algo escrito: la pantalla se pondrá al día al cambiar
+  const h = (location.hash || '#/').slice(2).split('/');
+  const juego = ['exam', 'empezar', 'repaso', 'simulacro', 'desafio', 'emparejar', 'ahorcado', 'frases', 'falsos', 'expresiones', 'coche'].includes(h[0])
+    || (['tarjetas', 'traduccion', 'historia', 'certificado'].includes(h[0]) && !!h[1]) || h[2] === 'practicar';
+  const app = document.getElementById('app');
+  const aMedias = !!app && (!!app.querySelector('.opt.right, .opt.wrong, .opt:disabled') || [...app.querySelectorAll('input, textarea')].some(x => x === document.activeElement || (x.type !== 'file' && x.value.trim())));
+  if (juego || aMedias) { stats(); return; }
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+function leerAvisos(){ const a = leerJSON(leerLS(AVISOS_KEY), []); return Array.isArray(a) ? a : []; }
+function avisarFusion(nuevos){
+  if (!nuevos.length) return;
+  try { localStorage.setItem(AVISOS_KEY, JSON.stringify([...new Set(leerAvisos().concat(nuevos))])); } catch(e){}
+  pintarAvisoFusion();
+}
+function cerrarAvisoFusion(){ try { localStorage.removeItem(AVISOS_KEY); } catch(e){} pintarAvisoFusion(); }
+const TEXTO_AVISO = {
+  primera: 'Hemos combinado los datos de este móvil con los de tu cuenta. Algún error o palabra que borraste antes puede volver a aparecer.',
+  notas: 'Hay notas cambiadas en dos móviles. Revísalas en el Cuaderno.',
+  perfil: 'Tu perfil se había cambiado en dos móviles: se ha guardado el más reciente.'
+};
+function pintarAvisoFusion(){
+  const c = document.getElementById('fusion-aviso'); if (!c) return;
+  const a = HAY_SESION ? leerAvisos().filter(x => TEXTO_AVISO[x]) : [];
+  const html = a.length ? `<div class="nube-caja fusion" role="status">${a.map(x => `<p>${TEXTO_AVISO[x]}</p>`).join('')}
+    ${a.includes('notas') ? '<button type="button" class="btn ghost" onclick="go(\'#/cuaderno\')">📓 Ver el Cuaderno</button>' : ''}<button type="button" class="btn" onclick="cerrarAvisoFusion()">Entendido</button></div>` : '';
+  if (c.innerHTML !== html) c.innerHTML = html;
+}
+// importar una copia de seguridad: se añade a lo que hay, sin borrar nada
+function sumarCopia(actual, copia){
+  const A = ladoF(actual), x = Object.assign({}, copia), s = Object.assign({}, ladoF(copia).S), f = Object.assign({}, oObj(s.fusion));
+  f.b = {}; f.m = Object.assign({}, oObj(f.m)); f.c = Object.assign({}, oObj(f.c));       // los borrados anotados en la copia no borran nada de ahora
+  const ahora = Date.now(), vuelve = id => { if (A.F.b[id]) f.m[id] = Math.max(ahora, A.F.b[id] + 1); };   // lo borrado que trae la copia, vuelve
+  const L = ladoF(copia); L.err.forEach(e => vuelve(errMarca(e))); L.dif.forEach(d => vuelve(difId(d)));
+  const mias = oObj(A.S.notas), suyas = Object.assign({}, oObj(s.notas));
+  Object.keys(suyas).forEach(k => {
+    if (mias[k] === undefined) { vuelve('nota|' + k); return; }
+    if (suyas[k] !== mias[k]) { const h = huella(String(suyas[k])); f.c[k] = Object.assign({}, oObj(f.c[k]), {[h]: String(suyas[k])}); }   // se queda la de ahora; la otra, aparte
+    delete suyas[k];
+  });
+  s.notas = suyas; s.fusion = f;
+  if (esObj(A.S.perfil)) delete s.perfil;
+  x[KEY] = JSON.stringify(s); delete x.guardadoEn;
+  return fusionar(actual, x, null).local;
+}
+async function subirFusion(uid, datos, leida, intento){      // solo si la nube sigue como se leyó; devuelve false si cambió entretanto
+  const fila = {datos, actualizado: new Date().toISOString()};
+  if (leida && leida.actualizado && intento < 2) {
+    const r = await SB.from('progreso').update(fila).eq('user_id', uid).eq('actualizado', leida.actualizado).select('user_id');
+    if (r.error) throw r.error;
+    return !!(r.data && r.data.length);
+  }
+  const r = await SB.from('progreso').upsert(Object.assign({user_id: uid}, fila), {onConflict: 'user_id'});   // fila nueva, o tercer intento (recién leída y combinada)
+  if (r.error) throw r.error;
+  return true;
 }
 // El progreso antiguo (claves sin usuario) pasa a la primera cuenta que entre, solo si no tiene progreso en la nube; antes se hace copia
 function leerCrudo(k){ try { return LS_GET.call(localStorage, k); } catch(e){ return null; } }
@@ -3538,38 +3807,47 @@ function sincronizar(callado){
   })();
   return SINC_PROMESA;
 }
-// Regla (solo con los datos de ESTE usuario), siempre DESPUÉS de leer la nube: nube vacía → sube; móvil sin ningún cambio del usuario o sin progreso
-// → manda la nube; los dos con progreso → gana el «guardadoEn» más reciente; misma hora → solo difieren cambios automáticos (suben si son de este móvil)
+// Siempre (solo con los datos de ESTE usuario): leer la nube → combinar → guardar en el móvil → subir si la nube no tiene ya lo mismo
 async function reconciliar(uid, callado){
   const vigente = () => !!USER && USER.id === uid && UID_ACTUAL === uid;       // por si mientras tanto entra otra cuenta
   if (!navigator.onLine) { NUBE.pend = true; setNube('sin-conexion'); return; }   // sin red: se usa la copia del móvil; se reintenta al volver
   setNube('sincronizando');
-  let que = 'nada';                                                              // 'subir' | 'bajar' | 'nada'
+  let subiendo = false;
   try {
-    if (!callado) nubeLeyendo(true);
-    const r = await SB.from('progreso').select('datos,actualizado').eq('user_id', uid).maybeSingle();
-    if (!callado) nubeLeyendo(false);
-    if (!vigente()) return;
-    if (r.error) throw r.error;
-    const nube = r.data && r.data.datos && typeof r.data.datos === 'object' ? r.data.datos : null;
-    const hayNube = !!nube && tieneProgreso(nube);
-    if (nube && Object.keys(nube).some(k => k !== 'guardadoEn') && !nubeValida(nube)) { setNube('error'); return; }   // datos ilegibles: no se pisa nada
-    migrarAntiguo(hayNube);
-    const local = datosNube(), hayLocal = tieneProgreso(local);
-    const hayFila = !!nube && Object.keys(nube).some(k => k !== 'guardadoEn');
-    const tl = Date.parse(local.guardadoEn) || 0, tn = hayFila ? Date.parse(nube.guardadoEn) || 0 : 0;
-    if (!hayFila) { if (Object.keys(local).length > 1) que = 'subir'; }          // nube vacía
-    else if (!tl) que = 'bajar';                                                 // aquí solo ha escrito la app (o nadie): manda la nube
-    else if (!hayLocal && hayNube) que = 'bajar';                                // un móvil sin progreso nunca pisa la nube
-    else if (!hayNube && hayLocal) que = 'subir';                                // ni una nube sin progreso borra el del móvil
-    else if (tn > tl) que = 'bajar';
-    else if (tl > tn) que = 'subir';
-    else if (CLAVES_COPIA.some(k => local[k] !== nube[k])) que = leerLS(AUTO_KEY) ? 'subir' : 'bajar';
-    if (que === 'bajar') { if (hayLocal && tn !== tl) guardarAntes(local); aplicarNube(nube); }
-    else if (que === 'subir') await enviarNube(uid);
-    else sinPendientes();
-    if (vigente()) { SYNC_USER = uid; if (!NUBE.pend) setNube('ok'); }
-  } catch(e){ if (vigente()) { if (que === 'subir') NUBE.pend = true; setNube(esRed(e) ? 'sin-conexion' : 'error'); } }
+    for (let intento = 0; intento < 3; intento++) {
+      if (!callado) nubeLeyendo(true);
+      const r = await SB.from('progreso').select('datos,actualizado').eq('user_id', uid).maybeSingle();
+      if (!callado) nubeLeyendo(false);
+      if (!vigente()) return;
+      if (r.error) throw r.error;
+      const nube = r.data && r.data.datos && typeof r.data.datos === 'object' ? r.data.datos : null;
+      if (nube && Object.keys(nube).some(k => k !== 'guardadoEn') && !nubeValida(nube)) { setNube('error'); return; }   // datos ilegibles: no se pisa nada
+      migrarAntiguo(!!nube && tieneProgreso(nube));
+      notaFlush();                                                                // una nota a medio escribir entra en la combinación
+      const local = datosNube(), fila = nube && Object.keys(nube).some(k => k !== 'guardadoEn') ? nube : null, base = leerBase();
+      const f = fusionar(local, fila, base), dosLados = !!fila && tieneProgreso(local) && tieneProgreso(fila), primera = !base && dosLados;
+      if (primera) copiaAntesDeFusion(local, fila);
+      const cambiaMovil = !mismoProgreso(f.local, local), hayLocal = Object.keys(local).some(k => k !== 'guardadoEn');
+      const subir = fila ? !mismoProgreso(f.nube, fila) : hayLocal;
+      if (cambiaMovil) aplicarFusion(f.local);
+      const nuevos = [];
+      if (primera && (subir || cambiaMovil) && !mismoProgreso(local, fila)) nuevos.push('primera');
+      if (f.avisos.notas) nuevos.push('notas');
+      if (f.avisos.perfil) nuevos.push('perfil');
+      avisarFusion(nuevos);
+      const marca = canonProgreso(datosNube());
+      if (subir) {
+        subiendo = true;
+        const hecho = await subirFusion(uid, f.nube, r.data, intento);
+        if (!vigente()) return;
+        if (!hecho) continue;                                                     // otro móvil guardó entretanto: leer y combinar otra vez
+      }
+      guardarBase(f.nube);
+      if (canonProgreso(datosNube()) === marca) NUBE.pend = false;                // si mientras tanto hubo otro cambio, sigue pendiente
+      SYNC_USER = uid; if (!NUBE.pend) setNube('ok');
+      return;
+    }
+  } catch(e){ if (vigente()) { if (subiendo) NUBE.pend = true; setNube(esRed(e) ? 'sin-conexion' : 'error'); } }
   finally { if (!callado) nubeLeyendo(false); }
 }
 function entrarConUsuario(u){
@@ -4154,7 +4432,7 @@ function render(){
   if (ET && !location.hash.endsWith('/practicar')) ET = null;     // al salir de la práctica, la siguiente empieza de cero
   if (TI && !location.hash.startsWith('#/traduccion/')) TI = null;   // lo mismo en la traducción inversa
   if (HIS && !location.hash.startsWith('#/historia/')) HIS = null;   // al volver a un capítulo, sus preguntas empiezan de cero (lo leído ya está guardado)
-  avisoNube();
+  avisoNube(); pintarAvisoFusion();
   document.body.classList.remove('en-certificado');      // las reglas de impresión del certificado solo valen en su pantalla
   if (!HAY_SESION) { PANTALLA = null; pintarEntrada(); return; }          // sin sesión no se muestra nada más que la entrada
   document.body.classList.remove('sin-sesion');
