@@ -43,6 +43,12 @@ main{max-width:860px;margin:0 auto;padding:16px}
 .errrow .corr b{color:var(--okink)}
 .errrow .dorigen{display:inline-block;margin:0 10px 6px 0}
 .btn:disabled{opacity:.5;cursor:default}
+/* niveles del plan completo: borde discontinuo y texto a pleno contraste */
+.plan-no{border:2px dashed var(--muted);cursor:default}
+.level.plan-no{cursor:default;box-shadow:none}.level.plan-no:hover{transform:none}.level.plan-no .lvl-code{color:var(--ink)}
+.btn.plan-no:disabled{opacity:1;cursor:default}
+.plan-no-txt{display:block;font-weight:700;font-size:14px;margin-top:6px}
+.mmsg.ver.plan-aviso{color:var(--badink);font-weight:700}        /* la regla «.ver» (versión, al pie) le bajaba el contraste */
 .card{background:var(--card);border-radius:16px;padding:16px;box-shadow:0 2px 10px var(--shadow);margin-bottom:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .level{cursor:pointer;transition:transform .15s}
@@ -548,7 +554,7 @@ function leerSesionLocal(){
 })();
 
 const KEY = 'mi-ingles-v1';
-const APP_VERSION = '43';   // igual que la caché mi-ingles-v43 en sw.js
+const APP_VERSION = '44';   // igual que la caché mi-ingles-v44 en sw.js
 const Q = {};
 let EX = null;
 
@@ -634,6 +640,7 @@ function viewAjustes(){
   const op = (k, v, txt) => { const on = String(AJ[k]) === v; return `<button class="ajuste-op${on ? ' on' : ''}" aria-pressed="${on}" onclick="cambiarAjuste('${k}','${v}')">${txt}</button>`; };
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>⚙️ Ajustes</h2>
     <div class="ajustes">
+      <p id="plan-tu"><b>Tu plan: ${planCompleto() ? 'Completo' : 'Gratis'}</b></p>
       <div class="sec"><h3>Velocidad del audio</h3>
         ${op('vel', '0.7', 'Despacio (0,7)')}${op('vel', '0.8', 'Normal (0,8)')}${op('vel', '1', 'Rápida (1)')}</div>
       ${vozSelector()}
@@ -1296,6 +1303,8 @@ function continueButton(){
   if (!last) return '';                                 // no ha abierto ninguna lección: no hay botón
   const p = siguientePaso(last);
   if (!p) return '';
+  if (unidadBloqueada(last.uid) || unidadBloqueada(p.u.id)) return `<button class="btn cont" onclick="continuarBloqueado()">▶ Continuar
+    <small>Esa lección es del plan completo</small></button>`;
   const donde = p.unidad ? `Unidad ${p.u.num}` : p.examen ? `Unidad ${p.u.num}, examen` : `Unidad ${p.u.num}, lección ${p.n}`;
   const href = p.unidad ? '#/unit/' + p.u.id : p.examen ? '#/exam/' + p.u.id : '#/lesson/' + p.u.id + '/' + p.n;
   return `<button class="btn cont" onclick="go('${href}')">▶ Continuar: ${p.u.level} · ${donde}
@@ -1361,7 +1370,7 @@ function toggleDificil(uid, n, k, btn){
   btn.title = on ? 'Quitar de difíciles' : 'Marcar como difícil';
 }
 function difOrdenadas(){      // por unidad, lección y orden en que se marcaron; ignora unidades que ya no existan
-  return DIF.map((d, o) => ({d, o, u: U(d.uid)})).filter(x => x.u)
+  return DIF.map((d, o) => ({d, o, u: U(d.uid)})).filter(x => x.u && nivelAbierto(x.u.level))
     .sort((a, b) => (UNITS.indexOf(a.u) - UNITS.indexOf(b.u)) || (a.d.n - b.d.n) || (a.o - b.o)).map(x => x.d);
 }
 function viewDificiles(){
@@ -1453,7 +1462,7 @@ function glosOir(code, i){
   } catch(err){}
 }
 function viewGlosarioNiveles(){
-  const btns = DATA.levels.map(l => `<button class="btn grande ghost" onclick="go('#/glosario/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)} <span class="pcap">(${glosarioNivel(l.code).length} palabras)</span></button>`).join('');
+  const btns = nivelesAbiertos().map(l => `<button class="btn grande ghost" onclick="go('#/glosario/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)} <span class="pcap">(${glosarioNivel(l.code).length} palabras)</span></button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>📖 Glosario</h2><p class="pcap">Elige un nivel para ver su vocabulario.</p>${btns}`;
 }
 function viewGlosario(code){
@@ -1488,7 +1497,7 @@ function registrarError(ref, q, right){
   } catch(e){}
 }
 function errOrdenadas(){      // por unidad, primero las lecciones y luego el examen; ignora unidades que ya no existan
-  return ERR.map((e, o) => ({e, o, u: U(e.uid)})).filter(x => x.u)
+  return ERR.map((e, o) => ({e, o, u: U(e.uid)})).filter(x => x.u && nivelAbierto(x.u.level))
     .sort((a, b) => (UNITS.indexOf(a.u) - UNITS.indexOf(b.u)) || ((a.e.n || 99) - (b.e.n || 99)) || (a.o - b.o)).map(x => x.e);
 }
 function errOrigen(e){ const u = U(e.uid); return `${u.level} · Unidad ${u.num}, ${e.n ? 'lección ' + e.n : 'examen'}`; }
@@ -1513,7 +1522,10 @@ function pintarErrores(){
   window.scrollTo(0, y);
 }
 function pedirVaciar(si){ ERR_CONFIRMAR = !!si; pintarErrores(); }
-function vaciarErrores(){ ERR.forEach(e => marcar('err|' + e.id, true)); ERR = []; ERR_CONFIRMAR = false; guardarErr(); persistirS(); pintarErrores(); }
+function vaciarErrores(){
+  const oculto = e => unidadBloqueada(e.uid);          // los de un nivel bloqueado no se ven en la lista: tampoco se borran
+  ERR.filter(e => !oculto(e)).forEach(e => marcar('err|' + e.id, true)); ERR = ERR.filter(oculto); ERR_CONFIRMAR = false; guardarErr(); persistirS(); pintarErrores();
+}
 function repetirError(i){
   ERR_CONFIRMAR = false;
   const e = errOrdenadas()[i];
@@ -1535,9 +1547,9 @@ function repasoGuardado(){
   return null;
 }
 function repasoHechoHoy(){ const r = repasoGuardado(); return !!r && r.fecha === fechaHoy(); }
-function hayAprobadas(){ return UNITS.some(u => S.passed[u.id]); }
+function hayAprobadas(){ return UNITS.some(u => S.passed[u.id] && nivelAbierto(u.level)); }
 function repasoPreguntas(){
-  const apr = UNITS.filter(u => S.passed[u.id]);
+  const apr = UNITS.filter(u => S.passed[u.id] && nivelAbierto(u.level));
   const ok = new Set(apr.map(u => u.id));
   const elegidas = shuffle(ERR.filter(e => ok.has(e.uid)).filter((e, i, a) => a.findIndex(x => x.id === e.id) === i))   // 1.º las falladas
     .slice(0, REPASO_MAX).map(e => ({q: e.q, ref: {uid: e.uid, n: e.n}, id: e.id}));
@@ -1632,11 +1644,11 @@ function resumenSemana(){
 }
 function topFallos(){
   const m = new Map();
-  Object.keys(S.fallos || {}).forEach(id => { const x = S.fallos[id]; if (x && U(x.uid) && x.c > 0) m.set(id, {id, c: x.c, uid: x.uid, n: x.n, stem: x.stem, pend: false}); });
-  ERR.forEach(e => { if (!U(e.uid)) return; const x = m.get(e.id); if (x) x.pend = true; else m.set(e.id, {id: e.id, c: 1, uid: e.uid, n: e.n, stem: e.q.stem, pend: true}); });   // errores guardados antes de contar: al menos 1
+  Object.keys(S.fallos || {}).forEach(id => { const x = S.fallos[id]; if (x && U(x.uid) && !unidadBloqueada(x.uid) && x.c > 0) m.set(id, {id, c: x.c, uid: x.uid, n: x.n, stem: x.stem, pend: false}); });
+  ERR.forEach(e => { if (!U(e.uid) || unidadBloqueada(e.uid)) return; const x = m.get(e.id); if (x) x.pend = true; else m.set(e.id, {id: e.id, c: 1, uid: e.uid, n: e.n, stem: e.q.stem, pend: true}); });   // errores guardados antes de contar: al menos 1
   return [...m.values()].sort((a, b) => (b.c - a.c) || ((b.pend ? 1 : 0) - (a.pend ? 1 : 0)) || a.stem.localeCompare(b.stem)).slice(0, 5);
 }
-function siguienteUnidadMapa(){ for (let i = 0; i < UNITS.length; i++) if (!S.passed[UNITS[i].id] && unlocked(i)) return UNITS[i]; return null; }
+function siguienteUnidadMapa(){ for (let i = 0; i < UNITS.length; i++) if (!S.passed[UNITS[i].id] && unlocked(i) && nivelAbierto(UNITS[i].level)) return UNITS[i]; return null; }
 function viewSemana(){
   const r = resumenSemana(), nErr = errOrdenadas().length, nDif = difOrdenadas().length, top = topFallos();
   const num = (n, t) => `<div class="semnum"><b>${n}</b><span>${t}</span></div>`;
@@ -1646,7 +1658,7 @@ function viewSemana(){
   else if (nErr) sug = `<p class="semsug">Repasa tus errores: tienes ${nErr} pendientes</p><button class="btn" onclick="go('#/errores')">❌ Ver mis errores</button>`;
   else { const u = siguienteUnidadMapa();
     sug = u ? `<p class="semsug">Buen trabajo: ¿seguimos con la unidad ${u.num} (${esc(u.level)} · ${esc(u.title)})?</p><button class="btn" onclick="go('#/unit/${u.id}')">Ir a la unidad ${u.num}</button>`
-            : '<p class="semsug">Buen trabajo: has aprobado todas las unidades.</p>'; }
+            : `<p class="semsug">Buen trabajo: has aprobado todas las unidades${planCompleto() ? '' : ' de tu plan'}.</p>`; }
   const topHtml = top.length ? top.map(x => `<div class="errrow"><div class="stem">${esc(x.stem)}</div>
       <p class="corr"><b>${x.c} ${x.c === 1 ? 'vez' : 'veces'}</b> fallada${x.pend ? ' · ❌ pendiente' : ''}</p>
       <button type="button" class="dorigen" onclick="go('${x.n ? '#/lesson/' + x.uid + '/' + x.n : '#/exam/' + x.uid}')">${errOrigen(x)}</button></div>`).join('')
@@ -1670,7 +1682,7 @@ function panelDatos(){
     us.forEach(u => { const p = unitProgress(u.id); hechas += p.d; total += p.t; });   // la misma cuenta que se ve en cada unidad
     return {code: l.code, hechas, total, aprobadas: levelDone(l.code), unidades: us.length};
   });
-  const palabras = Object.values(tarjObj()).filter(t => t && (t.c === 5 || t.c === 6)).length;   // cajón 5 y las que ya lo superaron (6 = aprendida)
+  const palabras = Object.entries(tarjObj()).filter(([k, t]) => t && (t.c === 5 || t.c === 6) && nivelAbierto(k.split('|')[0])).length;   // cajón 5 y las que ya lo superaron (6 = aprendida); no cuentan las de niveles bloqueados
   const st = S.streak || {}, viva = st.last === dayStr(new Date()) || st.last === dayStr(new Date(Date.now() - 864e5));   // mismas fechas que usa touch()
   return {niveles, palabras, racha: viva && st.count > 0 ? st.count : 0,
     lecciones: niveles.reduce((a, n) => a + n.hechas, 0), examenes: niveles.reduce((a, n) => a + n.aprobadas, 0)};
@@ -1729,7 +1741,7 @@ function etSiguiente(){
   const c = document.getElementById('et-caja'); if (c) c.innerHTML = etCaja();
 }
 function viewTipicosNiveles(){
-  const btns = DATA.levels.map(l => `<button class="btn grande ghost" onclick="go('#/tipicos/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
+  const btns = nivelesAbiertos().map(l => `<button class="btn grande ghost" onclick="go('#/tipicos/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>⚠️ Errores típicos</h2><p class="pcap">Elige un nivel. Cada uno tiene 5 errores muy comunes.</p>${btns}`;
 }
 function viewTipicos(code){
@@ -1833,7 +1845,7 @@ function tiSiguiente(){
   render();
 }
 function viewTraduccionNiveles(){
-  const btns = DATA.levels.map(l => `<button class="btn grande ghost" onclick="go('#/traduccion/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
+  const btns = nivelesAbiertos().map(l => `<button class="btn grande ghost" onclick="go('#/traduccion/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>🔄 Traducción inversa</h2><p class="pcap">Elige un nivel y traduce sus 4 frases al inglés.</p>${btns}`;
 }
 function viewTraduccion(){
@@ -1863,7 +1875,7 @@ function hisAnotar(code, aciertos){          // sin «aciertos»: solo apunta qu
   S.historia = Object.assign({}, o, {[code]: a}); persistirS();
 }
 function hisNueva(code){ HIS = {code, resp: [], resumen: false}; }
-function hisAbrir(code){ if (!hisCap(code) || !hisAbierto(code)) return; hisNueva(code); automatico(() => hisAnotar(code)); go('#/historia/' + code); }   // abrir es automático; contestar, no
+function hisAbrir(code){ if (!hisCap(code) || !nivelAbierto(code) || !hisAbierto(code)) return; hisNueva(code); automatico(() => hisAnotar(code)); go('#/historia/' + code); }   // abrir es automático; contestar, no
 function hisOir(i){
   const m = document.getElementById('his-err'); if (m) m.textContent = '';
   const t = HIS && hisCap(HIS.code).texto[i]; if (!t) return;
@@ -1905,7 +1917,7 @@ function hisResponder(i, k){
   animarRespuesta(z.querySelector(`[data-q="${i}"][data-k="${k}"]`), ok);
 }
 function viewHistoriaLista(){
-  const caps = DATA.levels.map(l => {
+  const caps = nivelesAbiertos().map(l => {
     const c = hisCap(l.code); if (!c) return '';
     const abierto = hisAbierto(l.code);
     return `<div class="card his-cap${abierto ? '' : ' cerrado'}"><div class="his-nivel">${l.icon || ''} ${l.code}</div><h3>${esc(c.titulo)}</h3><p>${esc(c.resumen)}</p>
@@ -1956,7 +1968,7 @@ function gvLineaTiempo(t){
     ${dos ? '<p class="gv-leyenda"><i>1</i> Acción anterior</p><p class="gv-leyenda"><i>2</i> Acción de referencia</p>' : ''}`;
 }
 function viewGramaticaLista(){
-  const cards = gvLista().map((t, i) => `<button type="button" class="gv-card" style="${gvColores(t)}" onclick="go('#/gramatica/${i}')"><b>${esc(t.nombre)}</b><span class="gv-nivel">${esc(t.nivel)}</span></button>`).join('');
+  const cards = gvLista().map((t, i) => !nivelAbierto(t.nivel) ? '' : `<button type="button" class="gv-card" style="${gvColores(t)}" onclick="go('#/gramatica/${i}')"><b>${esc(t.nombre)}</b><span class="gv-nivel">${esc(t.nivel)}</span></button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>📐 Gramática visual</h2><p class="pcap">Toca un tiempo verbal para ver cuándo se usa.</p><div class="gv-lista">${cards}</div>`;
 }
 function viewGramatica(i){
@@ -2550,7 +2562,7 @@ function viewCuaderno(){
     const prev = x.texto.replace(/\s+/g, ' ').trim();
     return `<div class="card nota-ent"><h3>${esc(x.u.level)} · Unidad ${esc(String(x.u.num))} · Lección ${x.n}</h3>
       <p class="nota-prev">${esc(prev.length > 100 ? prev.slice(0, 100) + '…' : prev)}</p>
-      <a class="nota-ir" href="#/lesson/${esc(x.uid)}/${x.n}">Ir a la lección →</a></div>`;
+      ${nivelAbierto(x.u.level) ? `<a class="nota-ir" href="#/lesson/${esc(x.uid)}/${x.n}">Ir a la lección →</a>` : `<span class="plan-no-txt">${PLAN_TEXTO}</span>`}</div>`;
   }).join('');
   const vaciar = NB_CONF
     ? `<div class="card"><p class="fb bad" role="status">Se borrarán todas tus notas. Esto no se puede deshacer.</p>
@@ -2715,7 +2727,7 @@ function tarjCola(code){          // primero las que tocan hoy (las más atrasad
 }
 function viewTarjetas(){
   let hay = false;                                   // ¿algún nivel tiene algo para hoy (repaso o palabras nuevas)?
-  const btns = DATA.levels.map(l => { const r = tarjCola(l.code); if (r.cola.length) hay = true;
+  const btns = nivelesAbiertos().map(l => { const r = tarjCola(l.code); if (r.cola.length) hay = true;
     return `<button class="btn grande ghost" onclick="go('#/tarjetas/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}<br><span class="pcap">${r.pend} para repasar hoy${r.nuevas ? ' · ' + r.nuevas + ' nuevas' : ''}</span></button>`; }).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>🃏 Tarjetas</h2><p class="pcap">Elige un nivel. Cada sesión tiene como máximo ${TARJ_MAX} tarjetas.</p>${hay ? '' : '<div class="card center">No hay tarjetas para repasar hoy. ¡Buen trabajo! 🃏</div>'}${btns}`;
 }
@@ -2772,6 +2784,56 @@ function viewTarjeta(){
 const ADMIN_MAIL = 'gutierezronaldo2@gmail.com';
 const COD_TABLA = 'codigos_invitacion';
 function esAdmin(){ return !!(USER && USER.email && String(USER.email).trim().toLowerCase() === ADMIN_MAIL); }
+
+// ---------- plan gratis y completo ----------
+// Gratis: A1 y A2. Completo: todos los niveles. El plan se cambia solo en el servidor (planes.sql) y se lee al abrir la app o al entrar.
+// Solo decide qué se muestra: no toca el progreso, la fusión ni la sincronización, y lo guardado de un nivel bloqueado se conserva.
+// Es un control de pantalla, no una protección: el contenido va dentro del propio archivo de la app.
+const NIVELES_GRATIS = ['A1', 'A2'];
+const PLAN_TEXTO = '🔒 Disponible en el plan completo';
+let PLAN = {uid: '', valor: 'gratis', estado: ''};        // estado: '' | leyendo | leido | error
+let PLAN_AVISO_MAPA = false;                              // «Continuar» llevó al mapa de A1: allí se explica por qué
+function planCompleto(){ return esAdmin() || (!!USER && PLAN.uid === USER.id && PLAN.valor === 'completo'); }   // el administrador, siempre completo
+function nivelAbierto(code){ return NIVELES_GRATIS.indexOf(code) >= 0 || planCompleto(); }
+function unidadBloqueada(uid){ const u = U(uid); return !!u && !nivelAbierto(u.level); }       // una unidad que no existe no cuenta como bloqueada
+function nivelesAbiertos(){ return DATA.levels.filter(l => nivelAbierto(l.code)); }
+function planOlvidar(){ PLAN = {uid: '', valor: 'gratis', estado: ''}; PLAN_AVISO_MAPA = false; }
+async function leerPlan(){          // una lectura por usuario y apertura; si falló, se vuelve a intentar al recuperar la conexión o volver a la app
+  if (!SB || !USER || esAdmin()) return;
+  const uid = USER.id;
+  if (PLAN.uid === uid && PLAN.estado !== 'error') return;
+  const mia = PLAN = {uid, valor: 'gratis', estado: 'leyendo'};
+  let valor = 'gratis', estado = 'leido';
+  try {
+    const r = await SB.from('planes').select('plan').eq('user_id', uid).maybeSingle();
+    if (r.error) throw r.error;
+    if (r.data && r.data.plan === 'completo') valor = 'completo';      // sin fila: gratis
+  } catch(e){ estado = 'error'; }                                      // sin poder leerlo: gratis
+  if (PLAN !== mia || !USER || USER.id !== uid) return;                // entretanto se salió o entró otra cuenta
+  PLAN = {uid, valor, estado};
+  if (valor === 'completo') planPintar();
+}
+function planPintar(){          // ha llegado el plan completo: se quitan los candados sin cortar un ejercicio a medias
+  if (!HAY_SESION) return;
+  const h = (location.hash || '#/').slice(2).split('/');
+  const lista = !h[1] && ['mapa', 'glosario', 'tarjetas', 'simulacro', 'tipicos', 'traduccion', 'historia', 'emparejar', 'desafio'].includes(h[0]);
+  if (lista || document.querySelector('#app .plan-pantalla')) render(); else repintarSiSePuede();
+}
+function rutaNivel(h){          // el nivel de la pantalla pedida, si es de un nivel concreto ('' si no lo es)
+  const [p, x] = h;
+  if (['unit', 'lesson', 'exam', 'frases', 'ahorcado', 'coche'].includes(p)) { const u = U(x); return u ? u.level : ''; }
+  if (p === 'sugerencia') { const u = S.nivel && U(S.nivel.unit); return u ? u.level : ''; }
+  if (p === 'gramatica') { const t = /^\d+$/.test(x || '') && gvLista()[+x]; return t ? t.nivel : ''; }
+  if (['level', 'mapa', 'glosario', 'tarjetas', 'simulacro', 'tipicos', 'traduccion', 'historia', 'emparejar', 'desafio', 'certificado'].includes(p)) return DATA.levels.some(l => l.code === x) ? x : '';
+  return '';
+}
+function viewPlanBloqueado(code){
+  return `<div class="crumb" onclick="go('#/')">← Inicio</div><div class="card center plan-pantalla"><h2>Nivel ${esc(code)}</h2><p class="plan-no-txt">${PLAN_TEXTO}</p>
+    <button type="button" class="btn" onclick="go('#/mapa/A1')">🗺️ Ir al mapa de A1</button></div>`;
+}
+function continuarBloqueado(){ PLAN_AVISO_MAPA = true; go('#/mapa/A1'); }
+window.addEventListener('online', () => setTimeout(leerPlan, 0));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') leerPlan(); });
 let COD = {lista: null, error: '', msg: '', ok: false, nuevo: null, conf: null, ocupado: false};
 function codFecha(f){
   const d = new Date(f); if (isNaN(d)) return '';
@@ -2989,7 +3051,7 @@ function parTocar(lado, i){
 function viewEmparejar(code){
   const lv = DATA.levels.find(l => l.code === code);
   if (!lv) {
-    const btns = DATA.levels.map(l => `<button class="btn grande ghost" onclick="go('#/emparejar/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
+    const btns = nivelesAbiertos().map(l => `<button class="btn grande ghost" onclick="go('#/emparejar/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
     return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>🧩 Emparejar palabras</h2><p class="pcap">Une cada palabra en inglés con su traducción. Elige un nivel.</p>${btns}`;
   }
   if (!PAR || PAR.level !== code) parNueva(code);
@@ -3085,7 +3147,7 @@ function desRanking(code, marca){
 function viewDesafio(code){
   const niveles = DATA.levels.map(l => l.code);
   if (!code || niveles.indexOf(code) < 0) {
-    const filas = DATA.levels.map(l => {
+    const filas = nivelesAbiertos().map(l => {
       const m = desLista(l.code);
       return `<div class="desfila" onclick="go('#/desafio/${l.code}')"><div><b>${l.icon || ''} ${l.code}</b><div class="pcap" style="margin:0">${esc(l.name)}</div></div>
         <div class="desmejor">${m.length ? `Mejor: <b>${m[0].p}</b>` : 'Sin puntuación'}</div></div>`;
@@ -3159,14 +3221,14 @@ async function descHome(){
   const el = document.getElementById('desc-home'); if (!el) return;
   if (!descDisponible()) { el.textContent = ''; return; }
   DESC_CNT = await descContar();
-  const ok = DATA.levels.filter(l => descCompleto(l.code)).map(l => l.code + ' ✔');
+  const ok = nivelesAbiertos().filter(l => descCompleto(l.code)).map(l => l.code + ' ✔');
   const el2 = document.getElementById('desc-home');
   if (el2) el2.textContent = ok.length ? 'Sin conexión: ' + ok.join(' · ') : 'Ningún nivel descargado todavía.';
 }
 function descCuerpo(){
   if (!descDisponible()) return '<div class="card"><p>Este navegador no permite guardar audios para usar sin conexión.</p></div>';
   const run = DESC.corriendo;
-  const filas = DATA.levels.map(l => {
+  const filas = nivelesAbiertos().map(l => {
     const nv = descNivel(l.code), vivo = run && DESC.nivel === l.code, k = vivo ? DESC.hechos : (DESC_CNT[l.code] || 0);
     let estado, accion = '';
     if (vivo) {
@@ -3203,7 +3265,7 @@ function descNo(){ DESC.confirmar = null; descPintar(); }
 function descOk(){ const c = DESC.confirmar; DESC.confirmar = null; if (c) descIniciar(c); }
 function descCancelar(){ if (DESC.corriendo) DESC.cancel = true; }
 async function descIniciar(code){
-  if (DESC.corriendo) return;
+  if (DESC.corriendo || !nivelAbierto(code)) return;
   const niv = descNivel(code), est = DESC = {nivel: code, hechos: 0, total: niv.files.length, corriendo: true, cancel: false, msg: '', ok: false, confirmar: null, borrar: false};
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(e){}   // que el móvil no borre las descargas solo
   descPintar();
@@ -3856,9 +3918,11 @@ function entrarConUsuario(u){
   if (cambia) { UID_ACTUAL = u.id; NUBE = {estado: '', pend: false}; refrescarEstado(); }   // carga la copia local de ESTE usuario
   if (!HAY_SESION || AUTH_COMPROBANDO || cambia) { HAY_SESION = true; AUTH_COMPROBANDO = false; AUTH_MSG = null; render(); }
   if (SYNC_USER !== u.id) setTimeout(sincronizar, 0);
+  setTimeout(leerPlan, 0);
 }
 function olvidarMemoria(){      // al salir: nada del usuario que sale queda en la memoria de la app (su copia local sigue guardada, separada)
   UID_ACTUAL = '';
+  planOlvidar();
   S = {passed: {}, done: {}, streak: {last: '', count: 0}};
   DIF = []; ERR = []; SILENCIO = false; ERR_CONFIRMAR = false; EXS = null; REP = null; HIS = null; COPIA = {pend: null, msg: null};
   for (const k of Object.keys(Q)) delete Q[k];
@@ -4000,6 +4064,8 @@ cargarLib();
 function viewHome(){
   const cards = DATA.levels.map(l => {
     const d = levelDone(l.code), t = levelTotal(l.code);
+    if (!nivelAbierto(l.code)) return `<div class="card level plan-no" aria-disabled="true">
+      <div class="lvl-code">${l.icon || ''} ${l.code}</div><div>${esc(l.name)}</div><div class="plan-no-txt">${PLAN_TEXTO}</div></div>`;
     return `<div class="card level" onclick="go('#/level/${l.code}')">
       <div class="lvl-code">${l.icon || ''} ${l.code}</div><div>${esc(l.name)}</div>
       <div>${d}/${t} unidades</div>
@@ -4008,7 +4074,7 @@ function viewHome(){
   const bl = badges().map(b => `<span class="badge ${b.on ? 'on' : ''}">${b.on ? '🏅' : '🔒'} ${esc(b.name)}</span>`).join('');
   const N = S.nivel;
   const estBtn = `<button class="btn ghost" onclick="go('#/perfil')">👤 Mi perfil</button> <button class="btn ghost" onclick="go('#/historia')">📖 Historia de Ana</button><button class="btn ghost" onclick="go('#/empezar')">🧭 ¿Por dónde empiezo?</button> <button class="btn ghost" onclick="go('#/mapa')">🗺️ Mapa</button> <button class="btn ghost" onclick="go('#/glosario')">📖 Glosario</button> <button class="btn ghost" onclick="faNueva();go('#/falsos')">🪤 Falsos amigos</button> <button class="btn ghost" onclick="exInicio();go('#/expresiones')">🗣️ Expresiones</button> <button class="btn ghost" onclick="go('#/tipicos')">⚠️ Errores típicos</button> <button class="btn ghost" onclick="go('#/traduccion')">🔄 Traducción inversa</button> <button class="btn ghost" onclick="go('#/gramatica')">📐 Gramática visual</button> <button class="btn ghost" onclick="go('#/semana')">📈 Mi semana</button> <button class="btn ghost" onclick="go('#/estadisticas')">📊 Estadísticas</button> <button class="btn ghost" onclick="go('#/cuaderno')">📓 Mi cuaderno</button> <button class="btn ghost" onclick="go('#/tarjetas')">🃏 Tarjetas</button> <button class="btn ghost" onclick="go('#/simulacro')">📝 Simulacro</button> <button class="btn ghost" onclick="go('#/ajustes')">⚙️ Ajustes</button>`
-    + (N ? ` <span class="pcap" style="cursor:pointer" onclick="go('#/sugerencia')">Último resultado: ${N.level}, unidad ${N.num} (ver)</span>` : '');
+    + (N && !unidadBloqueada(N.unit) ? ` <span class="pcap" style="cursor:pointer" onclick="go('#/sugerencia')">Último resultado: ${N.level}, unidad ${N.num} (ver)</span>` : '');
   const nDif = difOrdenadas().length;
   const difBtn = nDif ? `<div style="margin-bottom:10px"><button class="btn ghost" onclick="go('#/dificiles')">⭐ Palabras difíciles (${nDif})</button></div>` : '';
   const nErr = errOrdenadas().length;
@@ -4016,7 +4082,7 @@ function viewHome(){
   const repBtn = !hayAprobadas() ? '' : repasoHechoHoy()
     ? `<div style="margin-bottom:10px"><button class="btn ghost" disabled>🔁 Repaso hecho hoy ✔</button> <span class="pcap">${repasoGuardado().aciertos} de ${repasoGuardado().total}</span></div>`
     : `<div style="margin-bottom:10px"><button class="btn" onclick="go('#/repaso')">🔁 Repaso de hoy</button></div>`;
-  const certs = DATA.levels.filter(l => nivelCompleto(l.code)).map(l => `<button type="button" class="btn ghost" onclick="go('#/certificado/${l.code}')">🎓 Certificado de ${l.code}</button>`).join(' ');
+  const certs = nivelesAbiertos().filter(l => nivelCompleto(l.code)).map(l => `<button type="button" class="btn ghost" onclick="go('#/certificado/${l.code}')">🎓 Certificado de ${l.code}</button>`).join(' ');
   const certBtn = certs ? `<div style="margin-bottom:10px">${certs}</div>` : '';
   return `${perfilInicio()}${continueButton()}${palabraDelDia()}<div style="margin-bottom:10px">${estBtn}</div>${repBtn}${difBtn}${errBtn}${certBtn}<h2>Elige tu nivel</h2><div class="grid">${cards}</div>
     ${esAdmin() ? `<div class="center" style="margin-bottom:10px"><button class="btn ghost" onclick="go('#/codigos')">🎟️ Códigos de invitación</button></div>` : ''}
@@ -4045,7 +4111,8 @@ function viewLevel(code){
 }
 // ---------- mapa de unidades (camino) ----------
 function viewMapaNiveles(){
-  const btns = DATA.levels.map(l => `<button class="btn grande ghost" onclick="go('#/mapa/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)} <span class="pcap">(${levelDone(l.code)} de ${levelTotal(l.code)})</span></button>`).join('');
+  const btns = DATA.levels.map(l => !nivelAbierto(l.code) ? `<button type="button" class="btn grande ghost plan-no" disabled>${l.icon || ''} ${l.code} · ${esc(l.name)}<span class="plan-no-txt">${PLAN_TEXTO}</span></button>`
+    : `<button class="btn grande ghost" onclick="go('#/mapa/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)} <span class="pcap">(${levelDone(l.code)} de ${levelTotal(l.code)})</span></button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>🗺️ Mapa</h2><p class="pcap">Elige un nivel para ver su camino.</p>${btns}`;
 }
 function mapaBloqueada(){
@@ -4238,7 +4305,7 @@ function shuffle(a){
 }
 function startEst(){
   // 5 preguntas por nivel, al azar, de 5 unidades distintas del nivel; solo preguntas ya existentes
-  const pool = DATA.levels.map(l => {
+  const pool = nivelesAbiertos().map(l => {
     const qs = [];
     for (const u of shuffle(UNITS.filter(x => x.level === l.code && x.exam.length))) {
       if (qs.length >= EST_PREGUNTAS) break;
@@ -4259,14 +4326,14 @@ function estAvanzar(){
   if (EXS.res[code].bad >= EST_FALLOS_MAX) { estTerminar(code); return; }   // falla 2 o más: se detiene en este nivel
   EXS.qi++;
   if (EXS.qi >= EST_PREGUNTAS) {                                            // 5 hechas con como mucho 1 fallo (4 de 5): sube de nivel
-    if (EXS.li + 1 >= DATA.levels.length) { estTerminar(null); return; }
+    if (EXS.li + 1 >= EXS.pool.length) { estTerminar(null); return; }
     EXS.li++; EXS.qi = 0;
   }
   render();
 }
 function estSugerencia(stop){
   if (stop === null) {                                    // pasó todos los niveles
-    const last = DATA.levels[DATA.levels.length - 1].code;
+    const last = DATA.levels[EXS.pool.length - 1].code;
     return UNITS.find(u => u.level === last);
   }
   const delNivel = UNITS.filter(u => u.level === stop);
@@ -4283,7 +4350,7 @@ function estTerminar(stop){
   go('#/sugerencia');
 }
 function estAplicar(){
-  const N = S.nivel; if (!N) return;
+  const N = S.nivel; if (!N || unidadBloqueada(N.unit)) return;
   const idx = UNITS.findIndex(u => u.id === N.unit);
   UNITS.slice(0, Math.max(idx, 0)).forEach(u => { S.passed[u.id] = true; });   // solo añade unidades pasadas; nunca borra
   N.aplicado = true; save();
@@ -4295,7 +4362,7 @@ function viewEst(){
   const hechas = EXS.li * EST_PREGUNTAS + EXS.qi;
   return `<div class="crumb" onclick="go('#/')">← Menú</div>
     <div class="card"><h2>¿Por dónde empiezo? · Nivel ${lv.code} · pregunta ${EXS.qi + 1} de ${EST_PREGUNTAS}</h2>
-    <div class="bar"><div style="width:${Math.round(100 * hechas / (DATA.levels.length * EST_PREGUNTAS))}%"></div></div>
+    <div class="bar"><div style="width:${Math.round(100 * hechas / (EXS.pool.length * EST_PREGUNTAS))}%"></div></div>
     ${quiz(q, 'exam', null)}</div>`;
 }
 function viewSugerencia(){
@@ -4380,7 +4447,7 @@ function simEntregar(){
   render();
 }
 function viewSimNiveles(){
-  const btns = DATA.levels.map(l =>
+  const btns = nivelesAbiertos().map(l =>
     `<button class="btn grande ghost" onclick="go('#/simulacro/${l.code}')">${l.icon || ''} ${l.code} · ${esc(l.name)}</button>`).join('');
   return `<div class="crumb" onclick="go('#/')">← Inicio</div><h2>📝 Simulacro</h2><p class="pcap">Elige un nivel. ${SIM_N} preguntas de los exámenes, ${SIM_MIN} minutos y no se corrige hasta entregar.</p>${btns}`;
 }
@@ -4440,7 +4507,9 @@ function render(){
   const h = (location.hash || '#/').slice(2).split('/');
   const app = document.getElementById('app');
   let html;
-  if (h[0] === 'level') html = viewLevel(h[1]);
+  const nv = rutaNivel(h), bloqueada = !!nv && !nivelAbierto(nv);
+  if (bloqueada) html = '<div class="leccion">' + viewPlanBloqueado(nv) + '</div>';    // antes que nada: no se abre ni se apunta nada
+  else if (h[0] === 'level') html = viewLevel(h[1]);
   else if (h[0] === 'certificado') {
     if (DATA.levels.some(l => l.code === h[1]) && nivelCompleto(h[1])) { html = viewCertificado(h[1]); document.body.classList.add('en-certificado'); }
     else html = viewHome();
@@ -4495,7 +4564,8 @@ function render(){
   else if (h[0] === 'dificiles') html = '<div class="leccion">' + viewDificiles() + '</div>';
   else if (h[0] === 'exam') { if (!EXS || EXS.uid !== h[1]) startExam(h[1]); html = '<div class="examen">' + viewExam() + '</div>'; }
   else html = viewHome();
-  app.innerHTML = consejoHtml(h[0]) + html;
+  app.innerHTML = consejoHtml(bloqueada ? '' : h[0]) + html;
+  if (PLAN_AVISO_MAPA) { PLAN_AVISO_MAPA = false; const m = document.getElementById('mmsg'); if (m) { m.textContent = 'Esa lección es del plan completo'; m.classList.add('ver', 'plan-aviso'); } }
   entradaSuave(app, h.join('/'));
   stats();
   try { descHome(); } catch(e){}
