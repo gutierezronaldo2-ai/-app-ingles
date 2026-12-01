@@ -677,7 +677,7 @@ function leerSesionLocal(){
 })();
 
 const KEY = 'mi-ingles-v1';
-const APP_VERSION = '47';   // igual que la caché mi-ingles-v47 en sw.js
+const APP_VERSION = '48';   // igual que la caché mi-ingles-v48 en sw.js
 const Q = {};
 let EX = null;
 
@@ -2256,12 +2256,54 @@ function cfComprobar(){
   cfPintar();
   animarRespuesta(document.querySelector('#cf-caja .cf-arriba'), ok);
 }
+// Dónde está cada frase dentro del audio aprobado de su diálogo (segundos: empieza, termina); en ese mp3 cada personaje (Sara, Ana,
+// Tom) tiene su voz. «dur» es lo que dura el mp3: si se cambia el audio, los tramos dejan de usarse (suena la voz del navegador).
+const CF_VOZ = {
+  'a1-u1-lec3-extra': {dur: 8.32, frases: {'hi i am sara': [0, 1], 'nice to meet you': [1.01, 1.95], 'nice to meet you too sara': [2.35, 3.51], 'i am ana': [3.51, 4.05],
+    'are you from london': [4.65, 5.95], 'no i am from mexico': [6.25, 7.39], 'i am a teacher': [7.39, 8.2]}},
+  'a1-u4-lec5-extra': {dur: 9.8, frases: {'can i help you': [0.91, 1.65], 'yes can i have a coffee please': [1.98, 3.85], 'do you want milk': [4.95, 5.9], 'how much is it': [7.11, 8.05],
+    'it is two pounds': [8.27, 9.8]}},
+  'a2-u1-lec2-extra': {dur: 11.41, frases: {'what do you do in the morning ana': [0, 1.5], 'i usually wake up at seven and walk to school': [1.96, 4.55], 'do you have breakfast at home': [5.14, 6.68],
+    'yes i always have tea': [7, 8.2], 'i never eat breakfast': [9.27, 10.32], 'i go to work at eight': [10.33, 11.41]}},
+  'a2-u2-lec2-extra': {dur: 7.95, frases: {'sara where were you yesterday': [0, 2], 'i went to the museum with my sister': [2.26, 4.27], 'was it good': [4.55, 5.4], 'yes it was great': [5.63, 6.55],
+    'we saw a famous painting': [6.56, 7.95]}},
+  'a2-u9-lec5-extra': {dur: 8.61, frases: {'are we going to travel next summer': [0, 2.1], 'i think we will go to spain': [2.44, 4.3], 'im going to book the hotel tomorrow': [4.55, 6.42],
+    'id like a room with a view': [7.19, 8.4]}},
+};
+function cfTramo(uid, F){      // las frases de los diálogos de Sara, las diga quien las diga
+  if (!F.sara) return null;
+  const id = `${uid}-lec${F.sara.n}-extra`, d = CF_VOZ[id], t = d && d.frases[cfNorm(F.f)];
+  return t ? {src: `audio/${id}-dialogo.mp3`, dur: d.dur, ini: t[0], fin: t[1]} : null;
+}
 function cfOir(){
   const e = document.getElementById('cf-err'); if (e) e.textContent = '';
   cfCallar();
   if (!CF || CF.fin) return;
+  const F = CF.frases[CF.i], t = cfTramo(CF.uid, F);
+  if (t) cfOirTramo(t, F.f); else cfOirNavegador(F.f);
+}
+function cfOirNavegador(frase){
+  const e = document.getElementById('cf-err');
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') { if (e) e.textContent = 'Tu navegador no puede leer en voz alta.'; return; }
-  try { tts(CF.frases[CF.i].f); } catch(err){}                                          // la misma voz y velocidad que el resto de la app
+  try { tts(frase); } catch(err){}                                                      // la misma voz y velocidad que el resto de la app
+}
+function cfOirTramo(t, frase){  // solo ese tramo del mp3 del diálogo; si el audio falla (p. ej. sin conexión y sin descargar), voz del navegador
+  try { if (CUR_AUDIO) CUR_AUDIO.pause(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch(e){}
+  const a = new Audio(t.src);
+  CUR_AUDIO = CF_AUDIO = a;
+  a.playbackRate = velAudio();
+  let reloj = null;
+  const parar = () => { clearInterval(reloj); reloj = null; };
+  const fallo = e => { parar(); if (CF_AUDIO !== a || (e && (e.name === 'AbortError' || e.name === 'NotAllowedError'))) return; cfCallar(); cfOirNavegador(frase); };
+  a.onloadedmetadata = () => { if (CF_AUDIO !== a) return; if (Math.abs(a.duration - t.dur) > 0.2) fallo(); else a.currentTime = t.ini; };
+  a.onplaying = () => {
+    if (CF_AUDIO !== a) return;
+    if (a.currentTime < t.ini - 0.3) { fallo(); return; }                               // no se pudo saltar al tramo: no se lee otra cosa
+    parar(); reloj = setInterval(() => { if (CF_AUDIO !== a || a.currentTime >= t.fin) { parar(); a.pause(); } }, 15);
+  };
+  a.onpause = a.onended = parar;
+  a.onerror = () => fallo();
+  const r = a.play(); if (r && r.catch) r.catch(fallo);
 }
 function cfSiguiente(){
   if (!CF || CF.res === null) return;
