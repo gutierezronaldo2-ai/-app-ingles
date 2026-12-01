@@ -1,9 +1,10 @@
-const CACHE = 'mi-ingles-v44';
+const CACHE = 'mi-ingles-v45';
 const AUDIO = 'mi-ingles-audio';   // los audios descargados van aparte: la actualización de la app no los borra
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  // «reload»: al instalar una versión nueva se bajan los archivos de la red, nunca la copia que el navegador guarda unos minutos
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})))));
   self.skipWaiting();
 });
 
